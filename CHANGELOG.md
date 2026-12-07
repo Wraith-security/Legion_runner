@@ -40,6 +40,8 @@ Unreleased section.
 
 ### Dependencies
 - anyhow in `agent/` (#139) and the cargo minor group (#140).
+- pin-project-lite 0.2.17 to 0.2.19: 0.2.17 was yanked from crates.io, which
+  failed cargo-deny on `main` and held back this release.
 
 ## [1.2.3] - 2026-11-25
 
