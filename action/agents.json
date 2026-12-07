@@ -1,7 +1,9 @@
 {
-  "release": "v1.2.0",
+  "release": "v1.2.4",
   "assets": {
-    "legionr-bpf": "48ba98e05ebe49b643dbbf4c04e5a712c7915abdb9bd9ae375939e03171cc94f",
-    "legionr-fim": "2ca10b0ad8ebd7d537e9233dbb51460f4c89db1908a8972aa647194344d75b7e"
+    "legionr-bpf": "388c413e7991ab5a5a566d4d62a88f802b91161f3f530c96fb0b1e3ec9648b8a",
+    "legionr-fim": "20e60173ae451bee3cdefae36e0833a89725264e5b7062479da72404a7ceac32",
+    "legionr-bpf-arm64": "bdf591b3f001eb043d0ae4004cc72f7fa62b84fd3bce7fdb88e469f77d053b43",
+    "legionr-fim-arm64": "fb543f2885e103e1a5b31b19140d64504b71bf0ac2115aa70a17da78afbf1779"
   }
 }
