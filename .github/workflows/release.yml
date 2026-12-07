@@ -165,7 +165,7 @@ jobs:
           # nightly toolchain + cargo-binstall (bpf-linker prebuilt) + cargo build.
           # uploads.github.com (gh release upload) is in the allowlist.
           egress-policy: block
-          allowed-presets: cargo, rust
+          allowed-presets: cargo, rust, apt   # apt: the arm64 cross toolchain
           policy-file: .legion/egress-allowed.txt
           ebpf: 'off'
           dns-capture: 'true'
@@ -196,6 +196,25 @@ jobs:
           cd target/release
           sha256sum legionr-bpf > legionr-bpf.sha256
           gh release upload "${{ needs.release.outputs.tag }}" legionr-bpf legionr-bpf.sha256 --clobber
+      # arm64 builds (Graviton, ECS on EC2 arm64, ubuntu-24.04-arm) are
+      # cross-compiled here and attached as <name>-arm64. The x86_64 names stay
+      # unchanged, so existing pins keep resolving.
+      - name: Install the arm64 cross toolchain
+        working-directory: .
+        run: |
+          sudo apt-get update -q || echo "::warning::some apt sources were unreachable"
+          sudo apt-get install -y -q gcc-aarch64-linux-gnu libc6-dev-arm64-cross
+          rustup target add aarch64-unknown-linux-gnu
+      - name: Build agent (release, arm64)
+        env:
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
+        run: cargo build --release --target aarch64-unknown-linux-gnu
+      - name: Attach the arm64 binary + checksum to the release
+        run: |
+          cd target/aarch64-unknown-linux-gnu/release
+          cp legionr-bpf legionr-bpf-arm64
+          sha256sum legionr-bpf-arm64 > legionr-bpf-arm64.sha256
+          gh release upload "${{ needs.release.outputs.tag }}" legionr-bpf-arm64 legionr-bpf-arm64.sha256 --clobber
 
   # ── Build the file-integrity agent and attach it (+ checksum) to the release ─
   fim:
@@ -217,7 +236,7 @@ jobs:
           # stable toolchain + cargo build. uploads.github.com (gh release upload)
           # is in the allowlist.
           egress-policy: block
-          allowed-presets: cargo, rust
+          allowed-presets: cargo, rust, apt   # apt: the arm64 cross toolchain
           policy-file: .legion/egress-allowed.txt
           ebpf: 'off'
           dns-capture: 'true'
@@ -232,3 +251,21 @@ jobs:
           cd target/release
           sha256sum legionr-fim > legionr-fim.sha256
           gh release upload "${{ needs.release.outputs.tag }}" legionr-fim legionr-fim.sha256 --clobber
+      # arm64 builds (Graviton, ECS on EC2 arm64, ubuntu-24.04-arm) are
+      # cross-compiled here and attached as <name>-arm64. The x86_64 names stay
+      # unchanged, so existing pins keep resolving.
+      - name: Install the arm64 cross toolchain
+        run: |
+          sudo apt-get update -q || echo "::warning::some apt sources were unreachable"
+          sudo apt-get install -y -q gcc-aarch64-linux-gnu libc6-dev-arm64-cross
+          rustup target add aarch64-unknown-linux-gnu
+      - name: Build legionr-fim (release, arm64)
+        env:
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
+        run: cargo build --release -p legionr-fim --target aarch64-unknown-linux-gnu
+      - name: Attach the arm64 binary + checksum to the release
+        run: |
+          cd target/aarch64-unknown-linux-gnu/release
+          cp legionr-fim legionr-fim-arm64
+          sha256sum legionr-fim-arm64 > legionr-fim-arm64.sha256
+          gh release upload "${{ needs.release.outputs.tag }}" legionr-fim-arm64 legionr-fim-arm64.sha256 --clobber

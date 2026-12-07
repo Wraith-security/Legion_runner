@@ -11,6 +11,45 @@ Unreleased section.
 
 ## [Unreleased]
 
+### Added
+- **arm64 Linux.** Each release now carries arm64 builds of both agents,
+  `legionr-bpf-arm64` and `legionr-fim-arm64`, cross-compiled next to the
+  x86_64 ones. The action picks the build for the machine it runs on, so
+  Graviton (including ECS on EC2 arm64) and GitHub's `ubuntu-24.04-arm` runners
+  get eBPF capture and file-integrity checks instead of quietly running without
+  them. x86_64 asset names are unchanged. `scripts/pin-agents.sh` pins the arm64
+  builds when a release has them; the pins move to the first release that does.
+- **arm64 PR checks.** The eBPF agent is loaded on a real arm64 kernel and
+  passes the same connect and UDP checks as on x86_64 (`scripts/ebpf-smoke.sh`).
+  The file-integrity self-test and the block-mode allow and deny test also run
+  on arm64, the latter with an `apt-get install` under block mode.
+- **A test image** (`test/container/Dockerfile`, Ubuntu 24.04 with Node 24,
+  amd64 and arm64) that runs the action inside a container, as a self-hosted
+  runner in an ECS task does. The new Platforms workflow runs the action smoke
+  test in it on both architectures.
+
+### Fixed
+- **Block mode fails on macOS and Windows.** It used to warn and pass, so a job
+  that asked for default-deny egress ran with no firewall and looked
+  protected. Audit mode still only warns there. A macOS PR check holds this.
+- **The apt preset covers arm64.** arm64 Ubuntu installs from
+  `ports.ubuntu.com`, which the preset did not list, so `apt-get` failed under
+  block mode on Graviton.
+- **`legionr-fim snapshot --help`** printed nothing and wrote a snapshot to a
+  file named `--help`. It now prints usage, and an unknown option is an error.
+
+### Dependencies
+- anyhow in `agent/` (#139) and the cargo minor group (#140).
+- pin-project-lite 0.2.17 to 0.2.19: 0.2.17 was yanked from crates.io, which
+  failed cargo-deny on `main` and held back this release.
+
+## [1.2.3] - 2026-11-25
+
+Dependency update only: jsonwebtoken (#130). Its release notes repeated
+1.2.2's because that section had not been closed here.
+
+## [1.2.2] - 2026-11-25
+
 ### Fixed
 - **Block mode answers the CNAME targets of an allowed name.** v1.2.0 refused
   every name off the allowlist, including the CDN name an allowed host points

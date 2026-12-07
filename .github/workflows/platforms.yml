@@ -1,0 +1,92 @@
+name: Platforms
+
+# Where the action runs, and where it must refuse to.
+#
+# - container: the action inside a container, as a self-hosted runner in an
+#   ECS task runs it, on x86_64 and on arm64 (Graviton). Builds
+#   test/container/Dockerfile and runs scripts/action-smoke.sh in it: block
+#   mode, DNS refusal, disable-sudo, and the warden's teardown.
+# - macos: block mode fails the step there (no iptables, no /proc), and audit
+#   mode only warns. Before this, block mode passed on macOS with no firewall.
+
+on:
+  pull_request:
+    branches: [main]
+    paths-ignore: ['**.md', 'docs/**', 'LICENSE']
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  container:
+    name: Action in a container (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      # Built before the firewall goes up: the image pulls from Docker Hub and
+      # the Ubuntu archive. The smoke test itself needs no network; it runs in
+      # private namespaces with a fake DNS upstream.
+      - name: Build the test image
+        run: docker build -t legion-test test/container
+
+      - name: Harden runner (Legion, BLOCK)
+        uses: ./
+        with:
+          egress-policy: block
+          policy-file: .legion/egress-allowed.txt
+          ebpf: 'off'
+          dns-capture: 'true'
+          job-summary: 'false'
+
+      - name: Run the action in the container
+        run: |
+          docker run --rm legion-test sh -c 'echo "container: $(uname -m), node $(node --version)"'
+          docker run --rm --privileged -v "$PWD:/src:ro" legion-test
+
+  macos:
+    name: macOS refuses block mode, allows audit
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Audit mode (expected to pass with a warning)
+        uses: ./
+        with:
+          egress-policy: audit
+          job-summary: 'false'
+
+      - name: Block mode (expected to fail)
+        id: block
+        continue-on-error: true
+        uses: ./
+        with:
+          egress-policy: block
+          job-summary: 'false'
+
+      - name: Block mode failed, as it must
+        env:
+          OUTCOME: ${{ steps.block.outcome }}
+        run: |
+          echo "block step outcome: $OUTCOME"
+          [ "$OUTCOME" = "failure" ] || { echo "FAIL: block mode passed on macOS with no firewall"; exit 1; }
+          echo "PASS: block mode refused on $(uname -s) $(uname -m)"

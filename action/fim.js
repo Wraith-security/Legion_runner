@@ -37,13 +37,13 @@ function binPath() {
   return agents.trustedLocal("legionr-fim", "LEGIONR_FIM", __dirname);
 }
 
-// Resolve a usable binary: a local one, else best-effort download of the latest
-// release asset (x86_64 glibc Linux). Returns a path or null, callers skip FIM
-// on null. No kernel/BTF requirement (pure userspace file hashing).
+// Resolve a usable binary: a local one, else the build pinned in
+// action/agents.json for this machine's architecture (x86_64 or arm64 glibc
+// Linux). Returns a path or null, callers skip FIM on null. No kernel/BTF
+// requirement (pure userspace file hashing).
 async function ensureBinary(opts = {}) {
   const local = binPath();
   if (local) return local;
-  if (process.platform !== "linux" || process.arch !== "x64") return null;
   // Only the build pinned by release and SHA-256 in action/agents.json.
   const buf = await agents.fetchPinned("legionr-fim", opts.fetch);
   if (!buf) return null;

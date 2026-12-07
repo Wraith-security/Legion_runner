@@ -69,7 +69,8 @@ const ECOSYSTEM_PRESETS = {
   maven: ["repo.maven.apache.org", "repo1.maven.org"],
   gradle: ["services.gradle.org", "plugins.gradle.org", "repo.maven.apache.org", "repo1.maven.org"],
   nuget: ["api.nuget.org", "www.nuget.org"],
-  apt: ["azure.archive.ubuntu.com", "archive.ubuntu.com", "security.ubuntu.com", "esm.ubuntu.com", "ppa.launchpadcontent.net"],
+  // ports.ubuntu.com serves every non-x86 architecture (arm64 runners, Graviton).
+  apt: ["azure.archive.ubuntu.com", "archive.ubuntu.com", "security.ubuntu.com", "ports.ubuntu.com", "esm.ubuntu.com", "ppa.launchpadcontent.net"],
   debian: ["deb.debian.org", "security.debian.org"],
   docker: ["registry-1.docker.io", "auth.docker.io", "index.docker.io", "production.cloudflare.docker.com"],
 };
@@ -192,6 +193,21 @@ function setFailed(msg) {
   process.stdout.write(`::error::${msg}\n`);
   process.exitCode = 1;
 }
+/// Pure: what to do on `platform`. null = run. Otherwise { fail, message }:
+/// the action enforces only on Linux (iptables, /proc, eBPF). Block mode on any
+/// other platform fails the step, because a job that asked for default-deny
+/// egress and silently ran without it would read as protected. Audit mode,
+/// which only observes, warns and carries on.
+function platformVerdict(platform, block) {
+  if (platform === "linux") return null;
+  return block
+    ? {
+        fail: true,
+        message: `Legion Runner cannot enforce block mode on ${platform}: it needs Linux (iptables, /proc). Run this job on a Linux runner, or set egress-policy: audit to only observe.`,
+      }
+    : { fail: false, message: `Legion Runner observes only on Linux; skipping on ${platform}` };
+}
+
 function saveState(name, value) {
   const f = process.env.GITHUB_STATE;
   if (f) fs.appendFileSync(f, `${name}=${value}\n`);
@@ -1103,8 +1119,10 @@ async function main() {
   info("🛡  Legion Runner");
   info(`   egress-policy: ${policy}`);
 
-  if (os.platform() !== "linux") {
-    warn("Legion Runner enforces only on Linux; skipping on " + os.platform());
+  const verdict = platformVerdict(os.platform(), block);
+  if (verdict) {
+    if (verdict.fail) setFailed(verdict.message);
+    else warn(verdict.message);
     saveState("isPost", "true");
     return;
   }
@@ -1168,13 +1186,19 @@ async function main() {
     if (!bin) {
       // Say WHY the agent isn't available, so a silent sampler fallback is
       // diagnosable instead of looking like "eBPF just doesn't work".
-      if (process.platform !== "linux" || process.arch !== "x64")
+      const agents = require("./agents.js");
+      const asset = agents.assetName("legionr-bpf");
+      if (!asset)
         warn(
-          `eBPF unavailable: no agent build for ${process.platform}/${process.arch} (the published legionr-bpf is x86_64 Linux); using the /proc sampler`,
+          `eBPF unavailable: no agent build for ${process.platform}/${process.arch} (legionr-bpf is built for x86_64 and arm64 Linux); using the /proc sampler`,
+        );
+      else if (!agents.expectedSha(asset))
+        warn(
+          `eBPF unavailable: action/agents.json pins no ${asset} build (release ${agents.PIN.release}); using the /proc sampler`,
         );
       else
         warn(
-          `eBPF unavailable: could not fetch legionr-bpf ${require("./agents.js").PIN.release} matching the SHA-256 pinned in action/agents.json; using the /proc sampler`,
+          `eBPF unavailable: could not fetch ${asset} ${agents.PIN.release} matching the SHA-256 pinned in action/agents.json; using the /proc sampler`,
         );
     }
     ebpfCap = await startEbpf(evidencePath("connect.log"), bin);
@@ -1791,8 +1815,10 @@ function renderIntegrity(st, tamper, sudoState) {
 if (require.main === module) {
   (async () => {
     try {
-      if (process.env.STATE_isPost === "true") await post();
-      else await main();
+      // Off Linux main() set nothing up, so there is nothing to tear down.
+      if (process.env.STATE_isPost === "true") {
+        if (os.platform() === "linux") await post();
+      } else await main();
     } catch (e) {
       // In block mode a setup error must stop the job: carrying on would run
       // every later step with no enforcement while the job looks protected.
@@ -1812,6 +1838,7 @@ if (require.main === module) {
 
 // Pure helpers exported for the test suite (action/index.test.js).
 module.exports = {
+  platformVerdict,
   normalizeIp,
   canonicalizeV6,
   isLocal,

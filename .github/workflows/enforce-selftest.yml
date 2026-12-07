@@ -66,6 +66,54 @@ jobs:
             exit 1
           fi
 
+  # The same allow/deny check on arm64 (Graviton, ECS on EC2 arm64), plus an
+  # apt install under block mode: arm64 Ubuntu installs from ports.ubuntu.com,
+  # which the apt preset has to cover.
+  enforce-arm64:
+    name: Block allows allowlisted, denies the rest (arm64)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Harden (block) with an inline allowlist and the apt preset
+        uses: ./
+        with:
+          egress-policy: block
+          allowed-endpoints: |
+            example.com
+          allowed-presets: apt
+          dns-capture: 'true'
+          job-summary: 'false'
+          ebpf: 'off'
+          learned-baseline: 'false'
+
+      - name: Allowlisted host allowed, unlisted host denied
+        run: |
+          set +e
+          uname -m
+          curl -sS --max-time 25 -o /dev/null https://example.com;        learned=$?
+          curl -sS --max-time 25 -o /dev/null https://www.wikipedia.org;  unlearned=$?
+          echo "example.com (allowlisted) exit=$learned   (expect 0 = allowed)"
+          echo "wikipedia   (not listed)  exit=$unlearned (expect non-zero = denied)"
+          if [ "$learned" -eq 0 ] && [ "$unlearned" -ne 0 ]; then
+            echo "PASS: block enforcement verified on arm64 (allow + deny)."
+          else
+            echo "FAIL: allow/deny did not match expectations."
+            exit 1
+          fi
+
+      - name: apt installs a package under block mode (arm64 mirror allowed)
+        run: |
+          grep -rhoE 'https?://[^ ]+' /etc/apt/sources.list /etc/apt/sources.list.d/ 2>/dev/null | sort -u || true
+          # Third-party sources the image ships (not in the preset) may be
+          # refused; the Ubuntu archive is what this checks.
+          sudo apt-get update -q || echo "some apt sources were unreachable"
+          sudo apt-get install -y -q --no-install-recommends cowsay
+          /usr/games/cowsay "apt works under block mode on $(uname -m)"
+
   # Reliability gate: run the FULL block path, firewall + DNS-capture forwarder
   # (dynamic allow-by-domain) + eBPF agent + the firewall/daemon teardown, and
   # prove the job FINALIZES. If any daemon leaks or the firewall isn't torn down,

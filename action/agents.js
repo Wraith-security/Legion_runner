@@ -19,6 +19,16 @@ const REPO_URL = "https://github.com/Wraith-security/legion_runner";
 
 const sha256 = (buf) => crypto.createHash("sha256").update(buf).digest("hex");
 
+/// Pure: the release asset name of agent `name` built for this machine, or
+/// null when no build exists for it. x86_64 keeps the original name, so
+/// existing pins and releases stay valid; arm64 (Graviton, Ampere, GitHub's
+/// ubuntu-24.04-arm) adds a suffix.
+const ARCH_SUFFIX = { x64: "", arm64: "-arm64" };
+function assetName(name, platform = process.platform, arch = process.arch) {
+  if (platform !== "linux" || !Object.hasOwn(ARCH_SUFFIX, arch)) return null;
+  return `${name}${ARCH_SUFFIX[arch]}`;
+}
+
 /// Pure: the release URL of a pinned asset, or null when not pinned.
 function assetUrl(name, pin = PIN) {
   if (!pin || !/^v\d+\.\d+\.\d+$/.test(pin.release || "") || !pin.assets || !pin.assets[name]) {
@@ -39,16 +49,18 @@ function matchesPin(name, buf, pin = PIN) {
   return !!want && Buffer.isBuffer(buf) && sha256(buf) === want;
 }
 
-/// Fetch a pinned asset. Returns the verified Buffer, or null on any problem
-/// (not pinned, HTTP error, wrong hash). Never returns unverified bytes.
-async function fetchPinned(name, fetchFn = globalThis.fetch, pin = PIN) {
-  const url = assetUrl(name, pin);
+/// Fetch the pinned build of agent `name` for this machine. Returns the
+/// verified Buffer, or null on any problem (no build for this architecture,
+/// not pinned, HTTP error, wrong hash). Never returns unverified bytes.
+async function fetchPinned(name, fetchFn = globalThis.fetch, pin = PIN, platform = process.platform, arch = process.arch) {
+  const asset = assetName(name, platform, arch);
+  const url = asset && assetUrl(asset, pin);
   if (!url || typeof fetchFn !== "function") return null;
   try {
     const res = await fetchFn(url, { redirect: "follow" });
     if (!res.ok) return null;
     const buf = Buffer.from(await res.arrayBuffer());
-    return matchesPin(name, buf, pin) ? buf : null;
+    return matchesPin(asset, buf, pin) ? buf : null;
   } catch {
     return null;
   }
@@ -86,4 +98,4 @@ function trustedLocal(name, envVar, actionDir, stat) {
   return null;
 }
 
-module.exports = { PIN, assetUrl, expectedSha, matchesPin, fetchPinned, sha256, rootOwnedTrusted, trustedLocal };
+module.exports = { PIN, assetName, assetUrl, expectedSha, matchesPin, fetchPinned, sha256, rootOwnedTrusted, trustedLocal };

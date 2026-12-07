@@ -271,6 +271,11 @@ the firewall log) rather than dropped silently.
 - **Agents:** the eBPF and file-integrity agents run as root, so the action
   runs only the builds whose SHA-256 is committed in `action/agents.json`.
   Pinning the action to a tag or commit pins the agents too.
+- **Platforms:** Linux on x86_64 and arm64 (Graviton, `ubuntu-24.04-arm`),
+  including inside a privileged container such as an ECS task
+  (`test/container/` is the image the checks use). Block mode **fails** on
+  macOS and Windows rather than running without a firewall; audit mode only
+  warns there.
 
 > **Optional, for teams who want a reviewable allowlist in git:** set
 > `learn: true` in an audit run to also write `.legion/egress-allowed.txt`, which
@@ -456,7 +461,9 @@ Verify the unit's exposure with `systemd-analyze security legionr@default`.
 
 ### Requirements
 
-- Linux with systemd (and `nftables` for the egress firewall).
+- Linux with systemd (and `nftables` for the egress firewall), on x86_64 or
+  arm64. Not a container: `legionr` manages the host's firewall and systemd
+  units, so it runs on the instance, not inside an ECS task.
 - [Rust](https://rustup.rs) 1.88+ to build `legionr` (declared as `rust-version`).
 - `curl`, `tar`.
 - A credential that can manage runners on the scope. Recommended: a **Legion

@@ -40,7 +40,7 @@ jobs:
         uses: Wraith-security/legion_runner@v1.2.0   # dogfood our own action
         with:
           egress-policy: block
-          allowed-presets: cargo, rust
+          allowed-presets: cargo, rust, apt   # apt: the arm64 cross toolchain
           policy-file: .legion/egress-allowed.txt
           ebpf: 'off'
           dns-capture: 'true'
@@ -73,61 +73,56 @@ jobs:
       - name: Build agent (compiles the eBPF program)
         run: cargo build --release
 
-      - name: Smoke-load on the runner kernel (has BTF)
-        run: |
-          sudo timeout 5 ./target/release/legionr-bpf > /tmp/legionc.log 2>/tmp/legionc.err &
-          sleep 1
-          # Generate a connection to capture. A literal TEST-NET address, not a
-          # name: block mode answers REFUSED for names off the allowlist, so a
-          # lookup would stop curl before connect(). The firewall dropping the
-          # packet does not stop the syscall the agent traces, and a hard-coded
-          # IP is the case the agent exists to catch.
-          curl -sS -o /dev/null --max-time 2 http://192.0.2.1/ || true
-          sleep 1
-          echo "=== captured ==="; sudo cat /tmp/legionc.log | head -20 || true
-          echo "=== stderr ==="; sudo cat /tmp/legionc.err | head -20 || true
-          # The claim is "names the process behind every connection", so assert
-          # the comm field is populated rather than just that a line appeared.
-          # A capture with an empty comm satisfies a bare `grep "LEGIONC "`, so
-          # that check could not tell real attribution from a blank field.
-          # comm may contain spaces (".NET TP Worker", "git remote"), so the
-          # field is "rest of line, non-empty" rather than a single token.
-          sudo grep -qE '^LEGIONC [0-9a-fA-F.:]+ [0-9]+ [0-9]+ .+$' /tmp/legionc.log || {
-            echo "FAIL: no capture line with all five fields populated (see stderr above)"
-            exit 1; }
-          echo "PASS: captured a connection with a named process"
+      - name: Smoke-load on the runner kernel (x86_64)
+        working-directory: .
+        run: scripts/ebpf-smoke.sh agent/target/release/legionr-bpf
 
-          # Exactly one connection was generated above, by curl. If attribution
-          # works, curl is among the captured comms. This asserts the claim
-          # itself rather than a proxy for it.
-          sudo grep -qE '^LEGIONC [0-9a-fA-F.:]+ [0-9]+ [0-9]+ curl$' /tmp/legionc.log || {
-            echo "FAIL: a connection was captured but not attributed to curl"
-            echo "captured comms were:"; sudo awk '{print $5}' /tmp/legionc.log | sort -u
-            exit 1; }
-          echo "PASS: the curl connection is attributed to process 'curl'"
-
-      - name: UDP sends to an address are captured, and de-duplicated
+      # The arm64 agent is cross-compiled here, where the bpf-linker prebuilt is
+      # known to install: the eBPF program is the same little-endian bytecode on
+      # both architectures, only the userspace loader differs. The arm64 job
+      # below loads it on a real arm64 kernel.
+      - name: Install the arm64 cross toolchain
         run: |
-          sudo timeout 6 ./target/release/legionr-bpf > /tmp/legionu.log 2>/tmp/legionu.err &
-          sleep 1
-          # 50 unconnected UDP sends (sendto) to one TEST-NET address within a
-          # second: the agent must report it, once.
-          python3 -c "
-          import socket
-          s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-          for _ in range(50):
-              # The tracepoint fires at syscall entry, before any firewall
-              # verdict; this job runs under block mode, so the send itself
-              # may fail with EPERM. That is fine: the event is what we test.
-              try:
-                  s.sendto(b'x', ('192.0.2.1', 9999))
-              except OSError:
-                  pass
-          "
-          sleep 2
-          echo "=== captured ==="; sudo cat /tmp/legionu.log | head -20 || true
-          echo "=== stderr ==="; sudo cat /tmp/legionu.err | head -20 || true
-          n="$(sudo grep -cE '^LEGIONU 192\.0\.2\.1 9999 [0-9]+ python3$' /tmp/legionu.log || true)"
-          [ "$n" -ge 1 ] || { echo "FAIL: the UDP sendto was not captured as LEGIONU"; exit 1; }
-          [ "$n" -eq 1 ] || { echo "FAIL: $n lines for 50 sends within a second (no de-dup)"; exit 1; }
-          echo "PASS: one LEGIONU line for 50 UDP sends, attributed to python3"
+          # Under block mode the runner image's third-party apt sources are
+          # refused; only the Ubuntu archive (the apt preset) is needed here, and
+          # the install below fails loudly if it is not reachable.
+          sudo apt-get update -q || echo "::warning::some apt sources were unreachable"
+          sudo apt-get install -y -q gcc-aarch64-linux-gnu libc6-dev-arm64-cross
+          rustup target add aarch64-unknown-linux-gnu
+      - name: Cross-build the agent for arm64
+        env:
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
+        run: |
+          cargo build --release --target aarch64-unknown-linux-gnu
+          file target/aarch64-unknown-linux-gnu/release/legionr-bpf
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: legionr-bpf-arm64
+          path: agent/target/aarch64-unknown-linux-gnu/release/legionr-bpf
+          retention-days: 3
+
+  arm64:
+    name: Load legionr-bpf on an arm64 kernel
+    needs: build
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Harden runner (Legion, BLOCK)
+        uses: ./   # this commit's action, on arm64
+        with:
+          egress-policy: block
+          policy-file: .legion/egress-allowed.txt
+          ebpf: 'off'
+          dns-capture: 'true'
+          job-summary: 'false'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: legionr-bpf-arm64
+          path: agent-arm64
+      - name: Smoke-load on the runner kernel (arm64)
+        run: |
+          chmod +x agent-arm64/legionr-bpf
+          file agent-arm64/legionr-bpf
+          scripts/ebpf-smoke.sh agent-arm64/legionr-bpf

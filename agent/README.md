@@ -48,6 +48,21 @@ cd agent
 cargo build --release          # produces target/release/legionr-bpf
 ```
 
+arm64 (Graviton, `ubuntu-24.04-arm`): the eBPF program is the same
+little-endian bytecode on both architectures, so only the userspace loader is
+cross-compiled. The release and the PR check do exactly this, on x86_64:
+
+```bash
+sudo apt-get install gcc-aarch64-linux-gnu libc6-dev-arm64-cross
+rustup target add aarch64-unknown-linux-gnu
+CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc \
+  cargo build --release --target aarch64-unknown-linux-gnu
+```
+
+The tracepoint arguments it reads (`connect`, `sendto`, `sendmsg`) sit at the
+same offsets on x86_64 and arm64, and `scripts/ebpf-smoke.sh` checks the
+capture on a real arm64 kernel in CI.
+
 Requires root (or `CAP_BPF` and `CAP_PERFMON`) and tracefs to load. The program
 reads user memory directly and does not use CO-RE, so the action no longer
 skips it on kernels without BTF: it tries, and if loading fails it falls back

@@ -62,12 +62,12 @@ function tmpInstall(buf, name) {
 }
 
 // Resolve a usable agent binary: a local one, else the build pinned (by
-// release and SHA-256) in action/agents.json (x86_64 glibc Linux). Returns a
-// path or null; callers fall back to the /proc sampler on null.
+// release and SHA-256) in action/agents.json for this machine's architecture
+// (x86_64 or arm64 glibc Linux). Returns a path or null; callers fall back to
+// the /proc sampler on null.
 async function ensureBinary(opts = {}) {
   const local = binPath();
   if (local) return local;
-  if (process.platform !== "linux" || process.arch !== "x64") return null;
   const buf = await agents.fetchPinned("legionr-bpf", opts.fetch);
   if (!buf) return null; // not pinned, unreachable, or the hash did not match
   try {
