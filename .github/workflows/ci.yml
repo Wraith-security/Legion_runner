@@ -48,7 +48,7 @@ jobs:
           persist-credentials: false
 
       - name: Harden runner (Legion, BLOCK)
-        uses: Wraith-security/legion_runner@v1.2.0   # Marketplace action
+        uses: Wraith-security/legion_runner@v1.2.3   # Marketplace action
         with:
           # Default-deny egress: a malicious build.rs / proc-macro that tries to
           # phone home during fmt/clippy/test/build is dropped and named. The
@@ -205,7 +205,7 @@ jobs:
       # compiles it and pulls its whole dependency tree from crates.io, where one
       # flaky download fails the job, as it did with a transient TLS EOF).
       - name: Install cargo-audit (prebuilt)
-        uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
           tool: cargo-audit
       - name: Audit dependencies
@@ -240,7 +240,7 @@ jobs:
           dns-capture: 'true'
           job-summary: 'false'   # combined into the egress-report job
       - name: cargo-deny (advisories, bans, sources)
-        uses: EmbarkStudios/cargo-deny-action@70f81531115945ba6eb6b941ec9d39d063438eb9 # v2
+        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2
         with:
           command: check advisories bans sources
 
