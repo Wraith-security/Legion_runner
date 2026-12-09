@@ -7,6 +7,7 @@
     <a href="https://github.com/marketplace/actions/legion-harden-runner"><img src="https://img.shields.io/badge/Marketplace-Legion%20Runner-2ea44f?logo=github" alt="GitHub Marketplace"></a>
     <a href="https://github.com/Wraith-security/legion_runner/releases/latest"><img src="https://img.shields.io/badge/release-latest-22c55e?logo=github" alt="Latest release"></a>
     <img src="https://img.shields.io/badge/license-MIT-blue" alt="License: MIT">
+    <img src="https://img.shields.io/badge/runs%20on-Linux%20x86__64%20%7C%20arm64-0ea5e9?logo=linux&logoColor=white" alt="Runs on Linux x86_64 and arm64">
   </p>
 </div>
 
@@ -41,6 +42,10 @@ Add it as the first step of any job, including GitHub-hosted runners:
 - **Catches file tampering.** It fingerprints credential files, config, `.git`
   hooks, and checked-out source at job start, then reports anything changed by
   the time the job ends.
+- **Runs on x86_64 and arm64 Linux.** GitHub-hosted `ubuntu-latest` and
+  `ubuntu-24.04-arm`, self-hosted machines including AWS Graviton, and
+  privileged containers such as ECS tasks. Each architecture gets its own
+  agents, pinned by SHA-256. See [Platforms](#platforms).
 
 ```yaml
 steps:
@@ -48,7 +53,7 @@ steps:
     with:
       egress-policy: block
       allowed-presets: cargo        # curated per-ecosystem allowlists
-  - uses: actions/checkout@v6
+  - uses: actions/checkout@v7
   - run: ./build.sh
 ```
 
@@ -135,13 +140,48 @@ steps:
       allowed-endpoints: |          # used in block mode
         api.nuget.org:443
         registry.npmjs.org:443
-  - uses: actions/checkout@v6
+  - uses: actions/checkout@v7
   - run: ./build.sh
 ```
 
 > **Pinning:** `@v1` always resolves to the latest `1.x` release. For stricter
 > supply-chain hygiene, pin to a full commit SHA instead
 > (`uses: Wraith-security/legion_runner@<sha>`) and let Dependabot bump it.
+
+### Platforms
+
+The same step works on x86_64 and arm64. The action detects the machine and
+runs the agent build for it; nothing changes in the workflow:
+
+```yaml
+jobs:
+  build:
+    strategy:
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]   # x86_64 and arm64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: Wraith-security/legion_runner@v1
+        with:
+          egress-policy: block
+          allowed-presets: apt, npm
+      - uses: actions/checkout@v7
+      - run: ./build.sh
+```
+
+| Where the job runs | Egress firewall and DNS filtering | eBPF capture | File integrity |
+|---|---|---|---|
+| Linux x86_64 (`ubuntu-latest`, self-hosted) | Yes | Yes | Yes |
+| Linux arm64 (`ubuntu-24.04-arm`, AWS Graviton) | Yes | Yes | Yes |
+| Privileged container on either (ECS task, `docker run --privileged`) | Yes | If the container may load eBPF programs | Yes |
+| macOS, Windows | Block mode **fails the step**; audit mode warns and skips | No | No |
+
+Every row except the container's eBPF and file-integrity cells is checked on
+every pull request: the eBPF agent is loaded on a real arm64 kernel, block mode
+runs with `apt` installs on arm64, the action runs inside the
+[test image](test/container/Dockerfile) on both architectures, and a macOS job
+confirms block mode refuses to run there. arm64 Ubuntu installs packages from
+`ports.ubuntu.com`, which the `apt` preset includes.
 
 At the end of the job you get this (the **Process** column appears when the eBPF
 agent is active):

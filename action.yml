@@ -1,5 +1,5 @@
 name: 'Legion Runner'
-description: 'Block CI supply-chain attacks: firewall egress, attribute connections to processes with eBPF, and detect file tampering.'
+description: 'Block CI supply-chain attacks on Linux x86_64 and arm64: egress firewall, eBPF process attribution, tamper detection.'
 author: 'Legion'
 branding:
   icon: 'shield'

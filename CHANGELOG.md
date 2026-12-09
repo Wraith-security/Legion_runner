@@ -11,6 +11,22 @@ Unreleased section.
 
 ## [Unreleased]
 
+### Changed
+- **arm64 machines get the agents.** `action/agents.json` pins the v1.2.4
+  builds for x86_64 and arm64, so Graviton and `ubuntu-24.04-arm` jobs now run
+  eBPF capture and file-integrity checks. The SHA-256 values match the
+  release's own sidecar files and the downloaded binaries.
+- **The Marketplace page says where the action runs.** A "Runs on" line and
+  badge at the top of the README, a platform table with an x86_64 and arm64
+  matrix example, and an `action.yml` description naming Linux x86_64 and arm64.
+  The README's examples use `actions/checkout@v7`.
+
+## [1.2.4] - 2026-12-07
+
+Released as a patch: the `[minor]` marker was on #142's commit, whose release
+was skipped while CI was red over a yanked crate, and the release that followed
+read only #143's commit.
+
 ### Added
 - **arm64 Linux.** Each release now carries arm64 builds of both agents,
   `legionr-bpf-arm64` and `legionr-fim-arm64`, cross-compiled next to the

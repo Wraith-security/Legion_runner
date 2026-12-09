@@ -213,7 +213,9 @@ test("forwarder: allowlist matches the name and its subdomains only", () => {
 // ── pinned agents ───────────────────────────────────────────────────────────
 test("agents: the manifest pins a release tag and a SHA-256 per agent", () => {
   assert.match(agents.PIN.release, /^v\d+\.\d+\.\d+$/);
-  for (const a of ["legionr-bpf", "legionr-fim"]) {
+  // x86_64 and arm64 builds of both agents; dropping arm64 would quietly leave
+  // Graviton and ubuntu-24.04-arm jobs without capture and file integrity.
+  for (const a of ["legionr-bpf", "legionr-fim", "legionr-bpf-arm64", "legionr-fim-arm64"]) {
     assert.match(agents.expectedSha(a), /^[0-9a-f]{64}$/);
     const url = agents.assetUrl(a);
     assert.ok(url.includes(`/releases/download/${agents.PIN.release}/${a}`), url);
