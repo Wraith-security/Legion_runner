@@ -21,6 +21,14 @@ Unreleased section.
   matrix example, and an `action.yml` description naming Linux x86_64 and arm64.
   The README's examples use `actions/checkout@v7`.
 
+### Security
+- **serde_json 1.0.157 in both lockfiles** (was 1.0.154, and 1.0.151 in
+  `agent/`): RUSTSEC-2026-0649 (RawValue from a map skipped JSON validation),
+  RUSTSEC-2026-0650 (stack overflow parsing untrusted input) and
+  RUSTSEC-2026-0659. serde, serde_core and serde_derive move from the yanked
+  1.0.229 to 1.0.230. These advisories were published after #144's checks passed
+  and failed `main`, which held back this release.
+
 ## [1.2.4] - 2026-12-07
 
 Released as a patch: the `[minor]` marker was on #142's commit, whose release
